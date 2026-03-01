@@ -20,11 +20,20 @@ function initGoogleAuth() {
     client_id: window.GOOGLE_CLIENT_ID,
     scope: 'https://www.googleapis.com/auth/calendar.readonly',
     callback: (resp) => {
-      if (resp.error) return;
+      if (resp.error) {
+        localStorage.removeItem('gauth');
+        return;
+      }
       googleToken = resp.access_token;
+      localStorage.setItem('gauth', '1');
       fetchData();
     }
   });
+
+  // If previously logged in, attempt silent re-auth (no popup)
+  if (localStorage.getItem('gauth')) {
+    window._tokenClient.requestAccessToken({ prompt: '' });
+  }
 }
 
 // --- Formatters ---
@@ -190,6 +199,8 @@ async function fetchData() {
       }).then(r => {
         if (r.status === 401) {
           googleToken = null;
+          // Try silent re-auth; if it succeeds the callback will call fetchData() again
+          if (window._tokenClient) window._tokenClient.requestAccessToken({ prompt: '' });
           return Promise.reject(new Error('token-expired'));
         }
         return r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`));
