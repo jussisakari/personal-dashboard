@@ -1,19 +1,14 @@
 'use strict';
 
-const _baseUrl = window.API_URL || '/api/dashboard';
+const _base = window.API_BASE || '/api';
 const _dateOverride = new URLSearchParams(window.location.search).get('date');
-const API_URL = _dateOverride ? `${_baseUrl}?date=${encodeURIComponent(_dateOverride)}` : _baseUrl;
-const REFRESH_SECONDS = 60;
+const WEATHER_URL = `${_base}/weather`;
+const DEPARTURES_URL = `${_base}/departures`;
+const FLAGDAY_URL = _dateOverride ? `${_base}/flagday?date=${encodeURIComponent(_dateOverride)}` : `${_base}/flagday`;
+const REFRESH_SECONDS = 300;
 
 let refreshTimer = null;
 let countdown = REFRESH_SECONDS;
-
-// Wind direction degrees to compass abbreviation
-function windDir(deg) {
-  if (deg == null) return '?';
-  const dirs = ['N','NE','E','SE','S','SW','W','NW'];
-  return dirs[Math.round(deg / 45) % 8];
-}
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -30,6 +25,10 @@ function fmtDelay(minutes) {
   return `<span class="ok">${minutes} min</span>`;
 }
 
+function fmtCountdown(s) {
+  return `${Math.floor(s / 60)}:${pad(s % 60)}`;
+}
+
 function updateClock() {
   const now = new Date();
   const hki = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Helsinki' }));
@@ -38,7 +37,7 @@ function updateClock() {
 }
 
 function buildWeatherBlock(w) {
-  if (!w) return '<div class="line row dim">> no data</div>';
+  if (!w) return '<div class="line row error">> unavailable</div>';
   if (w.error) return `<div class="line row error">> ${w.error}</div>`;
 
   const obsTime = w.observedAt
@@ -59,12 +58,16 @@ function buildWeatherBlock(w) {
   ].join('');
 }
 
-function buildDeparturesBlock(departures, busLine, stopId) {
-  const stopDisplay = (stopId || '').replace('HSL:', 'H');
+function buildDeparturesBlock(data) {
+  if (!data) {
+    return '<div class="line section-title">[BUS]</div><div class="line row error">> unavailable</div>';
+  }
+
+  const { departures, line: busLine } = data;
   const headsign = departures && departures.length > 0 ? departures[0].headsign : null;
   const headerText = headsign
-    ? `BUS ${busLine || '?'} &#x2192; ${headsign}`
-    : `BUS ${busLine || '?'} | ${stopDisplay}`;
+    ? `BUS ${busLine} &#x2192; ${headsign}`
+    : `BUS ${busLine}`;
   const header = `<div class="line section-title">[${headerText}]</div>`;
 
   if (!departures || departures.length === 0) {
@@ -96,22 +99,16 @@ function buildFlagDayBlock(flagDay) {
   ].join('');
 }
 
-function render(data) {
-  const busLine = (window.BUS_LINE || '67');
-  const stopId = (window.BUS_STOP_ID || 'HSL:2300');
-
+function render(weather, departuresData, flagDay) {
   let html = '';
 
-  // Weather
   html += `<div class="line section-title">[WEATHER]</div>`;
-  html += buildWeatherBlock(data.weather);
+  html += buildWeatherBlock(weather);
 
-  // Separator + Departures
   html += '<div class="separator"></div>';
-  html += buildDeparturesBlock(data.departures, busLine, stopId);
+  html += buildDeparturesBlock(departuresData);
 
-  // Flag day (only when applicable)
-  html += buildFlagDayBlock(data.flagDay);
+  html += buildFlagDayBlock(flagDay);
 
   document.getElementById('content').innerHTML = html;
 }
@@ -126,18 +123,26 @@ async function fetchData() {
   updateStatus('<span class="cursor">█</span> Fetching...', 'dim');
   clearInterval(refreshTimer);
 
-  try {
-    const res = await fetch(API_URL, { cache: 'no-store' });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    render(data);
-    countdown = REFRESH_SECONDS;
-    startCountdown();
-  } catch (err) {
-    updateStatus(`<span class="error">> Error: ${err.message}</span>`, '');
-    // Retry after 30s on error
+  const [weatherResult, departuresResult, flagDayResult] = await Promise.allSettled([
+    fetch(WEATHER_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    fetch(DEPARTURES_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    fetch(FLAGDAY_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+  ]);
+
+  const allFailed = [weatherResult, departuresResult, flagDayResult].every(r => r.status === 'rejected');
+  if (allFailed) {
+    updateStatus(`<span class="error">> Error: connection failed &mdash; retrying in 30s</span>`, '');
     setTimeout(fetchData, 30000);
+    return;
   }
+
+  const weather = weatherResult.status === 'fulfilled' ? weatherResult.value : { error: 'unavailable' };
+  const departuresData = departuresResult.status === 'fulfilled' ? departuresResult.value : null;
+  const flagDay = flagDayResult.status === 'fulfilled' ? flagDayResult.value : null;
+
+  render(weather, departuresData, flagDay);
+  countdown = REFRESH_SECONDS;
+  startCountdown();
 }
 
 function startCountdown() {
@@ -147,7 +152,7 @@ function startCountdown() {
       clearInterval(refreshTimer);
       fetchData();
     } else {
-      updateStatus(`<span class="dim">Refresh in ${countdown}s &mdash; <a href="#" onclick="fetchData();return false;" style="color:var(--amber);text-decoration:none;">[&#x21ba; now]</a></span>`, '');
+      updateStatus(`<span class="dim">Refresh in ${fmtCountdown(countdown)} &mdash; <a href="#" onclick="fetchData();return false;" style="color:var(--amber);text-decoration:none;">[&#x21ba; now]</a></span>`, '');
     }
   }, 1000);
 }

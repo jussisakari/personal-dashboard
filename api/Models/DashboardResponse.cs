@@ -1,11 +1,9 @@
 namespace Dashboard.Api.Models;
 
-public class DashboardResponse
+public class DeparturesResponse
 {
-    public WeatherData Weather { get; set; } = new();
+    public string Line { get; set; } = "";
     public List<DepartureData> Departures { get; set; } = [];
-    public FlagDayData FlagDay { get; set; } = new();
-    public DateTime GeneratedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class WeatherData
