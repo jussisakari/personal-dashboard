@@ -10,7 +10,7 @@ on:
 
 env:
   DOTNET_VERSION: '8.0.x'
-  AZURE_FUNCTIONAPP_NAME: 'func-hki-dashboard'   # Change to your Function App name
+  AZURE_FUNCTIONAPP_NAME: 'func-hki-dashboard'
   AZURE_FUNCTIONAPP_PACKAGE_PATH: 'api'
 
 jobs:

@@ -1,0 +1,63 @@
+name: Deploy Infrastructure
+
+# Run manually from GitHub Actions tab.
+# Run this once to provision all Azure resources.
+# After it completes, copy the outputs into your repository secrets/variables.
+on:
+  workflow_dispatch:
+    inputs:
+      resourceGroup:
+        description: 'Resource group name'
+        required: true
+        default: 'rg-hki-dashboard'
+      location:
+        description: 'Azure region'
+        required: true
+        default: 'westeurope'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login to Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Create resource group
+        run: |
+          az group create \
+            --name ${{ github.event.inputs.resourceGroup }} \
+            --location ${{ github.event.inputs.location }}
+
+      - name: Deploy Bicep
+        uses: azure/arm-deploy@v2
+        id: deploy
+        with:
+          resourceGroupName: ${{ github.event.inputs.resourceGroup }}
+          template: infra/main.bicep
+          parameters: >
+            location=${{ github.event.inputs.location }}
+            digitransitApiKey=${{ secrets.DIGITRANSIT_API_KEY }}
+            busStopId=${{ vars.BUS_STOP_ID }}
+            busLine=${{ vars.BUS_LINE }}
+            busHeadsign=${{ vars.BUS_HEADSIGN }}
+            busDeparturesCount=${{ vars.BUS_DEPARTURES_COUNT }}
+            weatherPlace=${{ vars.WEATHER_PLACE }}
+          failOnStdErr: false
+
+      - name: Print outputs
+        run: |
+          echo "✅ Deployment complete"
+          echo ""
+          echo "Function App : ${{ steps.deploy.outputs.functionAppUrl }}"
+          echo "Static Web App: ${{ steps.deploy.outputs.staticWebAppUrl }}"
+          echo ""
+          echo "Next steps:"
+          echo "  1. Set window.API_BASE in frontend/index.html to the Function App URL above"
+          echo "  2. Add AZURE_FUNCTIONAPP_PUBLISH_PROFILE secret:"
+          echo "       Azure Portal → func-hki-dashboard → Overview → Get publish profile"
+          echo "  3. Add AZURE_STATIC_WEB_APPS_API_TOKEN secret:"
+          echo "       Azure Portal → stapp-hki-dashboard → Manage deployment token"
