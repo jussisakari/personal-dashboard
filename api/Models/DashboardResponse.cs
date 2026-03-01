@@ -34,3 +34,17 @@ public class FlagDayData
     public bool IsToday { get; set; }
     public string? Name { get; set; }
 }
+
+public class CalendarEventData
+{
+    public string Title { get; set; } = "";
+    public string? StartTime { get; set; }  // "HH:mm" Helsinki, null = all-day
+    public string? EndTime { get; set; }    // "HH:mm" Helsinki, null = all-day
+    public bool IsAllDay { get; set; }
+    public bool IsCancelled { get; set; }
+}
+
+public class CalendarResponse
+{
+    public List<CalendarEventData> Events { get; set; } = [];
+}

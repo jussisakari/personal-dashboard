@@ -14,6 +14,7 @@ public class DashboardFunction(
     WeatherService weatherService,
     TransportService transportService,
     FlagDayService flagDayService,
+    CalendarService calendarService,
     IConfiguration config,
     ILogger<DashboardFunction> logger)
 {
@@ -74,6 +75,54 @@ public class DashboardFunction(
         [HttpTrigger(AuthorizationLevel.Anonymous, "options", Route = "flagday")] HttpRequestData req)
         => CorsResponse(req);
 
+    [Function("calendar")]
+    public async Task<HttpResponseData> GetCalendar(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "get", Route = "calendar")] HttpRequestData req)
+    {
+        logger.LogInformation("Calendar request received");
+
+        var authHeader = req.Headers.TryGetValues("Authorization", out var values)
+            ? values.FirstOrDefault()
+            : null;
+
+        if (string.IsNullOrWhiteSpace(authHeader) ||
+            !authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            var unauth = req.CreateResponse(HttpStatusCode.Unauthorized);
+            unauth.Headers.Add("Access-Control-Allow-Origin", "*");
+            unauth.Headers.Add("WWW-Authenticate", "Bearer");
+            return unauth;
+        }
+
+        var token = authHeader["Bearer ".Length..].Trim();
+
+        List<CalendarEventData>? events;
+        try
+        {
+            events = await calendarService.GetTodayEventsAsync(token);
+        }
+        catch
+        {
+            var err = req.CreateResponse(HttpStatusCode.BadGateway);
+            err.Headers.Add("Access-Control-Allow-Origin", "*");
+            return err;
+        }
+
+        if (events is null)
+        {
+            var unauth = req.CreateResponse(HttpStatusCode.Unauthorized);
+            unauth.Headers.Add("Access-Control-Allow-Origin", "*");
+            return unauth;
+        }
+
+        return await JsonResponse(req, new CalendarResponse { Events = events });
+    }
+
+    [Function("calendar-options")]
+    public HttpResponseData CalendarOptions(
+        [HttpTrigger(AuthorizationLevel.Anonymous, "options", Route = "calendar")] HttpRequestData req)
+        => CorsResponse(req);
+
     private async Task<HttpResponseData> JsonResponse(HttpRequestData req, object data)
     {
         var response = req.CreateResponse(HttpStatusCode.OK);
@@ -89,7 +138,7 @@ public class DashboardFunction(
         var response = req.CreateResponse(HttpStatusCode.OK);
         response.Headers.Add("Access-Control-Allow-Origin", "*");
         response.Headers.Add("Access-Control-Allow-Methods", "GET, OPTIONS");
-        response.Headers.Add("Access-Control-Allow-Headers", "Content-Type");
+        response.Headers.Add("Access-Control-Allow-Headers", "Content-Type, Authorization");
         return response;
     }
 }

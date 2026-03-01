@@ -11,6 +11,7 @@ var host = new HostBuilder()
         services.AddSingleton<WeatherService>();
         services.AddSingleton<TransportService>();
         services.AddSingleton<FlagDayService>();
+        services.AddSingleton<CalendarService>();
     })
     .Build();
 

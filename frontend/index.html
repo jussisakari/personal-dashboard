@@ -26,7 +26,15 @@
   <script>
     // Inject API URL at build time or configure here
     window.API_BASE = window.API_BASE || 'http://localhost:7071/api';
+    // Set your Google OAuth 2.0 Client ID here (see README for setup instructions)
+    window.GOOGLE_CLIENT_ID = '919424319183-m8nk7avsberjjojqprde0pjkqiege44n.apps.googleusercontent.com' || '';
   </script>
+  <script
+    src="https://accounts.google.com/gsi/client"
+    async
+    defer
+    onload="initGoogleAuth()"
+  ></script>
   <script src="app.js"></script>
 </body>
 </html>

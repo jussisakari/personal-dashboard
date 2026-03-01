@@ -2,13 +2,32 @@
 
 const _base = window.API_BASE || '/api';
 const _dateOverride = new URLSearchParams(window.location.search).get('date');
-const WEATHER_URL = `${_base}/weather`;
+const WEATHER_URL    = `${_base}/weather`;
 const DEPARTURES_URL = `${_base}/departures`;
-const FLAGDAY_URL = _dateOverride ? `${_base}/flagday?date=${encodeURIComponent(_dateOverride)}` : `${_base}/flagday`;
+const FLAGDAY_URL    = _dateOverride ? `${_base}/flagday?date=${encodeURIComponent(_dateOverride)}` : `${_base}/flagday`;
+const CALENDAR_URL   = `${_base}/calendar`;
 const REFRESH_SECONDS = 300;
 
 let refreshTimer = null;
 let countdown = REFRESH_SECONDS;
+let googleToken = null;
+
+// --- Google Identity Services ---
+
+function initGoogleAuth() {
+  if (!window.GOOGLE_CLIENT_ID || !window.google?.accounts?.oauth2) return;
+  window._tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: window.GOOGLE_CLIENT_ID,
+    scope: 'https://www.googleapis.com/auth/calendar.readonly',
+    callback: (resp) => {
+      if (resp.error) return;
+      googleToken = resp.access_token;
+      fetchData();
+    }
+  });
+}
+
+// --- Formatters ---
 
 function pad(n) {
   return String(n).padStart(2, '0');
@@ -29,12 +48,16 @@ function fmtCountdown(s) {
   return `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
 
+// --- Clock ---
+
 function updateClock() {
   const now = new Date();
   const hki = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Helsinki' }));
   document.getElementById('clock').textContent =
     `${pad(hki.getHours())}:${pad(hki.getMinutes())}:${pad(hki.getSeconds())}`;
 }
+
+// --- Section builders ---
 
 function buildWeatherBlock(w) {
   if (!w) return '<div class="line row error">> unavailable</div>';
@@ -99,7 +122,41 @@ function buildFlagDayBlock(flagDay) {
   ].join('');
 }
 
-function render(weather, departuresData, flagDay) {
+function buildCalendarBlock(data) {
+  const header = '<div class="line section-title">[CALENDAR]</div>';
+
+  // Not signed in: show login button
+  if (data === 'login') {
+    const loginBtn = window.GOOGLE_CLIENT_ID
+      ? `<div class="line row"><a href="#" class="accent" onclick="window._tokenClient && window._tokenClient.requestAccessToken(); return false;">[LOGIN WITH GOOGLE]</a></div>`
+      : `<div class="line row dim">> (GOOGLE_CLIENT_ID not configured)</div>`;
+    return ['<div class="separator"></div>', header, loginBtn].join('');
+  }
+
+  // Signed in but fetch failed
+  if (!data) {
+    return ['<div class="separator"></div>', header, '<div class="line row error">> unavailable</div>'].join('');
+  }
+
+  const { events } = data;
+  if (!events || events.length === 0) {
+    return ['<div class="separator"></div>', header, '<div class="line row dim">> no events today</div>'].join('');
+  }
+
+  const rows = events.map(ev => {
+    const timeLabel = ev.isAllDay
+      ? `<span class="dim">[all day]&nbsp;</span>`
+      : `<span class="ok">${ev.startTime}</span><span class="dim">-${ev.endTime}&nbsp;</span>`;
+    const titleClass = ev.isCancelled ? 'cancelled dim' : '';
+    return `<div class="line row">> ${timeLabel}<span class="${titleClass}">${ev.title}</span></div>`;
+  });
+
+  return ['<div class="separator"></div>', header, ...rows].join('');
+}
+
+// --- Render ---
+
+function render(weather, departuresData, flagDay, calendarData) {
   let html = '';
 
   html += `<div class="line section-title">[WEATHER]</div>`;
@@ -109,6 +166,7 @@ function render(weather, departuresData, flagDay) {
   html += buildDeparturesBlock(departuresData);
 
   html += buildFlagDayBlock(flagDay);
+  html += buildCalendarBlock(calendarData);
 
   document.getElementById('content').innerHTML = html;
 }
@@ -119,28 +177,54 @@ function updateStatus(msg, cssClass) {
   el.className = cssClass || 'dim';
 }
 
+// --- Data fetching ---
+
 async function fetchData() {
   updateStatus('<span class="cursor">█</span> Fetching...', 'dim');
   clearInterval(refreshTimer);
 
-  const [weatherResult, departuresResult, flagDayResult] = await Promise.allSettled([
+  const calendarFetch = googleToken
+    ? fetch(CALENDAR_URL, {
+        cache: 'no-store',
+        headers: { 'Authorization': `Bearer ${googleToken}` }
+      }).then(r => {
+        if (r.status === 401) {
+          googleToken = null;
+          return Promise.reject(new Error('token-expired'));
+        }
+        return r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`));
+      })
+    : Promise.reject(new Error('not-signed-in'));
+
+  const [weatherResult, departuresResult, flagDayResult, calendarResult] = await Promise.allSettled([
     fetch(WEATHER_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
     fetch(DEPARTURES_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
-    fetch(FLAGDAY_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
+    fetch(FLAGDAY_URL, { cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))),
+    calendarFetch
   ]);
 
-  const allFailed = [weatherResult, departuresResult, flagDayResult].every(r => r.status === 'rejected');
-  if (allFailed) {
+  const allBaseFailed = [weatherResult, departuresResult, flagDayResult].every(r => r.status === 'rejected');
+  if (allBaseFailed) {
     updateStatus(`<span class="error">> Error: connection failed &mdash; retrying in 30s</span>`, '');
     setTimeout(fetchData, 30000);
     return;
   }
 
-  const weather = weatherResult.status === 'fulfilled' ? weatherResult.value : { error: 'unavailable' };
+  const weather        = weatherResult.status    === 'fulfilled' ? weatherResult.value    : { error: 'unavailable' };
   const departuresData = departuresResult.status === 'fulfilled' ? departuresResult.value : null;
-  const flagDay = flagDayResult.status === 'fulfilled' ? flagDayResult.value : null;
+  const flagDay        = flagDayResult.status    === 'fulfilled' ? flagDayResult.value    : null;
 
-  render(weather, departuresData, flagDay);
+  let calendarData;
+  if (calendarResult.status === 'fulfilled') {
+    calendarData = calendarResult.value;
+  } else if (calendarResult.reason?.message === 'not-signed-in' ||
+             calendarResult.reason?.message === 'token-expired') {
+    calendarData = 'login';
+  } else {
+    calendarData = null;  // signed in but fetch failed (server error)
+  }
+
+  render(weather, departuresData, flagDay, calendarData);
   countdown = REFRESH_SECONDS;
   startCountdown();
 }
