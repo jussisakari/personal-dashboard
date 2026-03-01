@@ -1,0 +1,116 @@
+:root {
+  --bg: #0d0d0d;
+  --green: #00ff41;
+  --amber: #ffb700;
+  --red: #ff4444;
+  --dim: #555;
+  --border: #333;
+  --font: 'Courier New', Courier, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--green);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: none;
+}
+
+#terminal {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 12px 10px;
+  min-height: 100vh;
+}
+
+.line {
+  display: flex;
+  justify-content: space-between;
+  padding: 1px 0;
+  white-space: pre;
+  overflow: hidden;
+}
+
+.separator {
+  border-top: 1px solid var(--border);
+  margin: 8px 0;
+}
+
+.header {
+  font-size: 13px;
+  letter-spacing: 0.05em;
+}
+
+.section-title {
+  color: var(--amber);
+  margin-top: 4px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+
+.row {
+  padding-left: 2ch;
+}
+
+.label {
+  color: var(--dim);
+}
+
+.accent { color: var(--amber); }
+.ok     { color: var(--green); }
+.warn   { color: var(--amber); }
+.error  { color: var(--red); }
+.dim    { color: var(--dim); }
+
+.cancelled {
+  text-decoration: line-through;
+  color: var(--dim);
+}
+
+.live-badge {
+  font-size: 11px;
+  color: var(--green);
+}
+
+.sched-badge {
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.dep-time {
+  min-width: 8ch;
+  flex-shrink: 0;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+.cursor {
+  animation: blink 1s step-end infinite;
+}
+
+#status {
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+/* Wider screens: constrain and center nicely */
+@media (min-width: 600px) {
+  #terminal {
+    margin: 24px auto;
+    border: 1px solid var(--border);
+    padding: 16px;
+    border-radius: 4px;
+    min-height: auto;
+  }
+}

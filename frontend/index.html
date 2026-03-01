@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0d0d0d" />
+  <title>HKI Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="terminal">
+    <div class="line header">
+      <span class="accent">HELSINKI DASHBOARD</span>
+      <span id="clock" class="dim"></span>
+    </div>
+    <div class="separator"></div>
+
+    <div id="content">
+      <div class="line"><span class="cursor">█</span> Loading...</div>
+    </div>
+
+    <div class="separator"></div>
+    <div class="line dim" id="status">Fetching data...</div>
+  </div>
+
+  <script>
+    // Inject API URL at build time or configure here
+    window.API_URL = window.API_URL || 'http://localhost:7071/api/dashboard';
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>
