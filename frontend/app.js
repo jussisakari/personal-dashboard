@@ -10,7 +10,30 @@ const REFRESH_SECONDS = 300;
 
 let refreshTimer = null;
 let countdown = REFRESH_SECONDS;
-let googleToken = null;
+
+// --- Google token storage ---
+
+function _loadStoredToken() {
+  try {
+    const stored = JSON.parse(localStorage.getItem('gauth_token') || 'null');
+    if (stored && stored.expiresAt > Date.now()) return stored.token;
+  } catch {}
+  localStorage.removeItem('gauth_token');
+  return null;
+}
+
+function saveToken(token) {
+  // Tokens last 1 hour; store with 5-minute safety buffer
+  localStorage.setItem('gauth_token', JSON.stringify({ token, expiresAt: Date.now() + 55 * 60 * 1000 }));
+}
+
+function clearToken() {
+  googleToken = null;
+  localStorage.removeItem('gauth_token');
+}
+
+// Restore token immediately — available before the first fetchData() call
+let googleToken = _loadStoredToken();
 
 // --- Google Identity Services ---
 
@@ -21,19 +44,15 @@ function initGoogleAuth() {
     scope: 'https://www.googleapis.com/auth/calendar.readonly',
     callback: (resp) => {
       if (resp.error) {
-        localStorage.removeItem('gauth');
+        clearToken();
+        fetchData();
         return;
       }
       googleToken = resp.access_token;
-      localStorage.setItem('gauth', '1');
+      saveToken(resp.access_token);
       fetchData();
     }
   });
-
-  // If previously logged in, attempt silent re-auth (no popup)
-  if (localStorage.getItem('gauth')) {
-    window._tokenClient.requestAccessToken({ prompt: '' });
-  }
 }
 
 // --- Formatters ---
@@ -149,18 +168,38 @@ function buildCalendarBlock(data) {
 
   const { events } = data;
   if (!events || events.length === 0) {
-    return ['<div class="separator"></div>', header, '<div class="line row dim">> no events today</div>'].join('');
+    return ['<div class="separator"></div>', header, '<div class="line row dim">> no upcoming events</div>'].join('');
   }
 
-  const rows = events.map(ev => {
-    const timeLabel = ev.isAllDay
-      ? `<span class="dim">[all day]&nbsp;</span>`
-      : `<span class="ok">${ev.startTime}</span><span class="dim">-${ev.endTime}&nbsp;</span>`;
-    const titleClass = ev.isCancelled ? 'cancelled dim' : '';
-    return `<div class="line row">> ${timeLabel}<span class="${titleClass}">${ev.title}</span></div>`;
-  });
+  // Group events by daysFromNow
+  const groups = new Map();
+  for (const ev of events) {
+    if (!groups.has(ev.daysFromNow)) groups.set(ev.daysFromNow, []);
+    groups.get(ev.daysFromNow).push(ev);
+  }
 
-  return ['<div class="separator"></div>', header, ...rows].join('');
+  function dayLabel(days) {
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Tomorrow';
+    return `In ${days} days`;
+  }
+
+  const parts = ['<div class="separator"></div>', header];
+  for (const [days, dayEvents] of [...groups.entries()].sort((a, b) => a - b)) {
+    parts.push(`<div class="line row dim">> ${dayLabel(days)}:</div>`);
+    for (const ev of dayEvents) {
+      const timeLabel = ev.isAllDay
+        ? `<span class="dim">[all day]&nbsp;</span>`
+        : `<span class="ok">${ev.startTime} - ${ev.endTime}&nbsp;</span>`;
+      const titleClass = ev.isCancelled ? 'cancelled dim' : 'accent';
+      const title = ev.htmlLink
+        ? `<a href="${ev.htmlLink}" target="_blank" rel="noopener" class="${titleClass}" style="text-decoration:none;">${ev.title}</a>`
+        : `<span class="${titleClass}">${ev.title}</span>`;
+      parts.push(`<div class="line row" style="padding-left:4ch;">${timeLabel}${title}</div>`);
+    }
+  }
+
+  return parts.join('');
 }
 
 // --- Render ---
@@ -198,9 +237,7 @@ async function fetchData() {
         headers: { 'Authorization': `Bearer ${googleToken}` }
       }).then(r => {
         if (r.status === 401) {
-          googleToken = null;
-          // Try silent re-auth; if it succeeds the callback will call fetchData() again
-          if (window._tokenClient) window._tokenClient.requestAccessToken({ prompt: '' });
+          clearToken();
           return Promise.reject(new Error('token-expired'));
         }
         return r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`));

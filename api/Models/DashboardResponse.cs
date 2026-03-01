@@ -41,7 +41,11 @@ public class CalendarEventData
     public string? StartTime { get; set; }  // "HH:mm" Helsinki, null = all-day
     public string? EndTime { get; set; }    // "HH:mm" Helsinki, null = all-day
     public bool IsAllDay { get; set; }
+    public bool IsToday { get; set; }
+    public int DaysFromNow { get; set; }
+    public string? DateLabel { get; set; }  // e.g. "3.3." — null when IsToday
     public bool IsCancelled { get; set; }
+    public string? HtmlLink { get; set; }
 }
 
 public class CalendarResponse

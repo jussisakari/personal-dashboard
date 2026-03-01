@@ -17,14 +17,12 @@ public class CalendarService(IHttpClientFactory httpClientFactory, ILogger<Calen
     public async Task<List<CalendarEventData>?> GetTodayEventsAsync(string accessToken)
     {
         var tz = TimeZoneInfo.FindSystemTimeZoneById("FLE Standard Time");
-        var nowLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
-        var startUtc = TimeZoneInfo.ConvertTimeToUtc(nowLocal.Date, tz);
-        var endUtc   = TimeZoneInfo.ConvertTimeToUtc(nowLocal.Date.AddDays(1), tz);
+        var nowUtc = DateTime.UtcNow;
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(nowUtc, tz));
 
         var url = $"{Endpoint}" +
-                  $"?timeMin={Uri.EscapeDataString(startUtc.ToString("o"))}" +
-                  $"&timeMax={Uri.EscapeDataString(endUtc.ToString("o"))}" +
-                  $"&singleEvents=true&orderBy=startTime&maxResults=20";
+                  $"?timeMin={Uri.EscapeDataString(nowUtc.ToString("o"))}" +
+                  $"&singleEvents=true&orderBy=startTime&maxResults=5";
 
         try
         {
@@ -43,7 +41,7 @@ public class CalendarService(IHttpClientFactory httpClientFactory, ILogger<Calen
             response.EnsureSuccessStatusCode();
 
             var json = await response.Content.ReadAsStringAsync();
-            return ParseEvents(json, tz);
+            return ParseEvents(json, tz, today);
         }
         catch (Exception ex)
         {
@@ -52,7 +50,7 @@ public class CalendarService(IHttpClientFactory httpClientFactory, ILogger<Calen
         }
     }
 
-    private static List<CalendarEventData> ParseEvents(string json, TimeZoneInfo tz)
+    private static List<CalendarEventData> ParseEvents(string json, TimeZoneInfo tz, DateOnly today)
     {
         using var doc = JsonDocument.Parse(json);
         var items = doc.RootElement.GetProperty("items");
@@ -92,13 +90,36 @@ public class CalendarService(IHttpClientFactory httpClientFactory, ILogger<Calen
                 endTime = TimeZoneInfo.ConvertTimeFromUtc(utc, tz).ToString("HH:mm");
             }
 
+            var htmlLink = item.TryGetProperty("htmlLink", out var hl) ? hl.GetString() : null;
+
+            // Determine event date for "today" label
+            DateOnly eventDate;
+            if (isAllDay && item.TryGetProperty("start", out var startEl) &&
+                startEl.TryGetProperty("date", out var dateEl) &&
+                DateOnly.TryParse(dateEl.GetString(), out var parsedDate))
+                eventDate = parsedDate;
+            else if (startTime != null && item.TryGetProperty("start", out var startEl2) &&
+                     startEl2.TryGetProperty("dateTime", out var dtEl) &&
+                     DateTime.TryParse(dtEl.GetString(), out var dtParsed))
+                eventDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(dtParsed.ToUniversalTime(), tz));
+            else
+                eventDate = today;
+
+            var daysFromNow = eventDate.DayNumber - today.DayNumber;
+            var isToday = daysFromNow == 0;
+            var dateLabel = isToday ? null : $"{eventDate.Day}.{eventDate.Month}.";
+
             results.Add(new CalendarEventData
             {
                 Title      = title,
                 StartTime  = startTime,
                 EndTime    = endTime,
                 IsAllDay   = isAllDay,
-                IsCancelled = isCancelled
+                IsToday    = isToday,
+                DaysFromNow = daysFromNow,
+                DateLabel  = dateLabel,
+                IsCancelled = isCancelled,
+                HtmlLink   = htmlLink
             });
         }
 
