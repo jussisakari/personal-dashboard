@@ -9,6 +9,7 @@ var host = new HostBuilder()
     {
         services.AddHttpClient();
         services.AddSingleton<WeatherService>();
+        services.AddSingleton<FmiWeatherService>();
         services.AddSingleton<TransportService>();
         services.AddSingleton<FlagDayService>();
         services.AddSingleton<CalendarService>();

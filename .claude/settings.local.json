@@ -1,7 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "WebFetch(domain:opendata.fmi.fi)"
+      "WebFetch(domain:opendata.fmi.fi)",
+      "WebFetch(domain:en.ilmatieteenlaitos.fi)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)"
     ]
   }
 }

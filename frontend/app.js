@@ -13,23 +13,32 @@ let countdown = REFRESH_SECONDS;
 
 // --- Google token storage ---
 
+function updateHeaderName(name) {
+  const el = document.getElementById('header-title');
+  if (el) el.textContent = name ? `HELLO, ${name.toUpperCase()}` : 'HELSINKI DASHBOARD';
+}
+
 function _loadStoredToken() {
   try {
     const stored = JSON.parse(localStorage.getItem('gauth_token') || 'null');
-    if (stored && stored.expiresAt > Date.now()) return stored.token;
+    if (stored && stored.expiresAt > Date.now()) {
+      if (stored.name) updateHeaderName(stored.name);
+      return stored.token;
+    }
   } catch {}
   localStorage.removeItem('gauth_token');
   return null;
 }
 
-function saveToken(token) {
+function saveToken(token, name) {
   // Tokens last 1 hour; store with 5-minute safety buffer
-  localStorage.setItem('gauth_token', JSON.stringify({ token, expiresAt: Date.now() + 55 * 60 * 1000 }));
+  localStorage.setItem('gauth_token', JSON.stringify({ token, expiresAt: Date.now() + 55 * 60 * 1000, name }));
 }
 
 function clearToken() {
   googleToken = null;
   localStorage.removeItem('gauth_token');
+  updateHeaderName(null);
 }
 
 // Restore token immediately — available before the first fetchData() call
@@ -41,15 +50,26 @@ function initGoogleAuth() {
   if (!window.GOOGLE_CLIENT_ID || !window.google?.accounts?.oauth2) return;
   window._tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: window.GOOGLE_CLIENT_ID,
-    scope: 'https://www.googleapis.com/auth/calendar.readonly',
-    callback: (resp) => {
+    scope: 'https://www.googleapis.com/auth/calendar.readonly profile',
+    callback: async (resp) => {
       if (resp.error) {
         clearToken();
         fetchData();
         return;
       }
-      googleToken = resp.access_token;
-      saveToken(resp.access_token);
+      const token = resp.access_token;
+      googleToken = token;
+
+      let name = null;
+      try {
+        const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        }).then(r => r.ok ? r.json() : null);
+        name = info?.given_name || info?.name || null;
+      } catch {}
+
+      saveToken(token, name);
+      updateHeaderName(name);
       fetchData();
     }
   });
@@ -88,25 +108,14 @@ function updateClock() {
 // --- Section builders ---
 
 function buildWeatherBlock(w) {
-  if (!w) return '<div class="line row error">> unavailable</div>';
-  if (w.error) return `<div class="line row error">> ${w.error}</div>`;
-
-  const obsTime = w.observedAt
-    ? (() => {
-        const d = new Date(w.observedAt);
-        const hki = new Date(d.toLocaleString('en-US', { timeZone: 'Europe/Helsinki' }));
-        return `${pad(hki.getHours())}:${pad(hki.getMinutes())}`;
-      })()
-    : '?';
+  if (!w) return '<div class="line section-title">[WEATHER]&nbsp;<span class="error">unavailable</span></div>';
+  if (w.error) return `<div class="line section-title">[WEATHER]&nbsp;<span class="error">${w.error}</span></div>`;
 
   const feelsLike = w.apparentTemperature != null && w.apparentTemperature !== w.temperature
     ? `&nbsp;<span class="dim">(feels ${fmtTemp(w.apparentTemperature)})</span>`
     : '';
 
-  return [
-    `<div class="line row"><span class="label">> Temp:&nbsp;&nbsp;&nbsp;&nbsp;</span><span>${fmtTemp(w.temperature)}</span>${feelsLike}</div>`,
-    `<div class="line row dim"><span class="label">> Observed:&nbsp;</span><span>${obsTime}</span></div>`,
-  ].join('');
+  return `<div class="line section-title">[WEATHER]&nbsp;<span class="ok">${fmtTemp(w.temperature)}</span>${feelsLike}</div>`;
 }
 
 function buildDeparturesBlock(data) {
@@ -207,7 +216,6 @@ function buildCalendarBlock(data) {
 function render(weather, departuresData, flagDay, calendarData) {
   let html = '';
 
-  html += `<div class="line section-title">[WEATHER]</div>`;
   html += buildWeatherBlock(weather);
 
   html += '<div class="separator"></div>';

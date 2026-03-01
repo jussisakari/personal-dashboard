@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Dashboard.Api;
 
 public class DashboardFunction(
-    WeatherService weatherService,
+    FmiWeatherService weatherService,
     TransportService transportService,
     FlagDayService flagDayService,
     CalendarService calendarService,
